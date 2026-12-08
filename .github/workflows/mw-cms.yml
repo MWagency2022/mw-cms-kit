@@ -178,7 +178,7 @@ jobs:
           B="$SITE/.mw-private/avant-mw-cms-$(date -u +%Y%m%d-%H%M%S)"
           rsh "mkdir -p '$B' && chmod 700 '$SITE/.mw-private' '$B' && printf 'Require all denied\n' > '$SITE/.mw-private/.htaccess'"
           wp db export "'$B/base.sql'" --quiet
-          rsh "chmod 600 '$B/base.sql' && cd '$SITE' && tar -czf '$B/fichiers.tgz' --ignore-failed-read .htaccess cms/.htaccess cms/wp-content/mu-plugins cms/wp-content/uploads/.htaccess 2>/dev/null; chmod 600 '$B/fichiers.tgz'; ls -l '$B'"
+          rsh "chmod 600 '$B/base.sql' && tar -czf '$B/fichiers.tgz' -C '$SITE' --ignore-failed-read .htaccess cms/.htaccess cms/wp-content/mu-plugins cms/wp-content/uploads/.htaccess 2>/dev/null; chmod 600 '$B/fichiers.tgz'; ls -l '$B'"
 
           echo "== Fichiers"
           rsh "mkdir -p '$SITE/cms/wp-content/mu-plugins'"
