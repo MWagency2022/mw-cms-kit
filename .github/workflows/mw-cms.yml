@@ -10,7 +10,8 @@
 # deduit de SFTP_REMOTE_PATH = <site>/front. Ecritures limitees a :
 #   <site>/.htaccess (routeur, si absent ou deja MW), <site>/cms/.htaccess (si absent),
 #   <site>/cms/wp-content/mu-plugins/mw-kit.php, uploads/.htaccess (si absent),
-#   extensions ACF et Yoast (wordpress.org), ~/tmp/mw-kit-<run> (supprime a la fin).
+#   extensions ACF et Yoast (wordpress.org), ~/tmp/mw-kit-<run> (supprime a la fin),
+#   <site>/.mw-private/avant-mw-cms-<date>/ (sauvegarde base + fichiers, avant tout changement).
 # Aucune suppression recursive, front/ n'est jamais modifie, aucune autre commande.
 
 name: MW CMS (kit)
@@ -168,10 +169,19 @@ jobs:
           rsh "test -f '$SITE/cms/wp-config.php'" || { echo "::error::WordPress absent de $SITE/cms (installer WordPress dans le dossier cms avec l'installateur Infomaniak)."; exit 1; }
           rsh "test -f '$SITE/front/_mw/acf.json' && test -f '$SITE/front/_mw/content.json'" || { echo "::error::Site sans le kit dans $SITE/front : lancer MW CMS > installer, attendre le deploiement."; exit 1; }
 
-          echo "== Fichiers"
-          rsh "mkdir -p '$T' '$SITE/cms/wp-content/mu-plugins'"
+          rsh "mkdir -p '$T'"
           trap 'rsh "rm -f \"$T/wp-cli.phar\"; rmdir \"$T\"" || true' EXIT
           put wp-cli.phar "$T/wp-cli.phar"
+          wp() { rsh "php '$T/wp-cli.phar' --path='$SITE/cms' --skip-themes $*"; }
+
+          echo "== Sauvegarde (avant toute modification ; non publique)"
+          B="$SITE/.mw-private/avant-mw-cms-$(date -u +%Y%m%d-%H%M%S)"
+          rsh "mkdir -p '$B' && chmod 700 '$SITE/.mw-private' '$B' && printf 'Require all denied\n' > '$SITE/.mw-private/.htaccess'"
+          wp db export "'$B/base.sql'" --quiet
+          rsh "chmod 600 '$B/base.sql' && cd '$SITE' && tar -czf '$B/fichiers.tgz' --ignore-failed-read .htaccess cms/.htaccess cms/wp-content/mu-plugins cms/wp-content/uploads/.htaccess 2>/dev/null; chmod 600 '$B/fichiers.tgz'; ls -l '$B'"
+
+          echo "== Fichiers"
+          rsh "mkdir -p '$SITE/cms/wp-content/mu-plugins'"
           put wordpress/mw-kit.php "$SITE/cms/wp-content/mu-plugins/mw-kit.php"
           # routeur racine : pose s'il est absent ou deja MW (sinon conserve en copie)
           if rsh "test -f '$SITE/.htaccess'" && ! rsh "grep -q 'MW CMS kit\|MW Agency - routeur racine' '$SITE/.htaccess'"; then
@@ -184,7 +194,6 @@ jobs:
           rsh "rm -f '$SITE/cms/wp-content/mu-plugins/mw-headless.php'"
 
           echo "== WordPress"
-          wp() { rsh "php '$T/wp-cli.phar' --path='$SITE/cms' --skip-themes $*"; }
           wp core version
           for p in advanced-custom-fields wordpress-seo; do
             wp plugin is-installed "$p" || wp plugin install "$p"
