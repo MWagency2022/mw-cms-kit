@@ -1,0 +1,23 @@
+# MW CMS - site administrable avec WordPress (kit MWagency2022/mw-cms-kit)
+# Actions > MW CMS > Run workflow : 1) installer  2) activer
+name: MW CMS
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "installer (fichiers du kit + deploiement) puis activer (WordPress)"
+        type: choice
+        options: [installer, activer]
+        default: installer
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  mw-cms:
+    uses: MWagency2022/mw-cms-kit/.github/workflows/mw-cms.yml@v1
+    with:
+      action: ${{ inputs.action }}
+    secrets: inherit

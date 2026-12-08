@@ -1,0 +1,72 @@
+# MW Agency - site Lovable + passerelle de contenus WordPress (index.php).
+# Fichier du projet : conserve tel quel par le moteur deploy@v2.
+#
+#   fichiers reels (assets, images, robots.txt, sitemap.xml...) -> servis tels quels
+#   pages (/, /prestations/, adresses inconnues)                -> index.php
+#   _mw/ (gabarits) et fichiers internes                         -> refuses
+
+Options -Indexes
+DirectoryIndex index.php
+# Pas de redirection automatique /prestations -> /prestations/ par Apache
+# (elle exposerait le dossier interne /front/) : index.php s'en charge.
+DirectorySlash Off
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # HTTPS obligatoire
+  RewriteCond %{HTTPS} !=on
+  RewriteCond %{HTTP:X-Forwarded-Proto} !https
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+  # Dossier sans barre finale : /prestations -> /prestations/ (jamais /front/...)
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^(.+[^/])$ /$1/ [R=301,L]
+
+  # Gabarits et contenu de reference : jamais publics
+  RewriteRule ^_mw(/|$) - [F,L]
+
+  # Fichiers reels (hors pages HTML) : servis directement
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteCond %{REQUEST_FILENAME} !\.html?$
+  RewriteRule ^ - [L]
+
+  # Tout le reste : passerelle
+  RewriteRule ^ index.php [L]
+</IfModule>
+
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript
+  AddOutputFilterByType DEFLATE application/javascript application/json
+  AddOutputFilterByType DEFLATE application/xml image/svg+xml
+</IfModule>
+
+# Les assets portent une empreinte dans leur nom : cache long sans risque.
+# Le HTML n'est jamais mis en cache (contenus WordPress a jour immediatement).
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css                "access plus 1 year"
+  ExpiresByType application/javascript  "access plus 1 year"
+  ExpiresByType image/png               "access plus 1 year"
+  ExpiresByType image/jpeg              "access plus 1 year"
+  ExpiresByType image/webp              "access plus 1 year"
+  ExpiresByType image/svg+xml           "access plus 1 year"
+  ExpiresByType font/woff2              "access plus 1 year"
+  ExpiresByType text/html               "access plus 0 seconds"
+</IfModule>
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html?|php)$">
+    Header set Cache-Control "no-cache, must-revalidate"
+  </FilesMatch>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
+
+<FilesMatch "^\.(env|git|ht|mw-).*">
+  Require all denied
+</FilesMatch>
+<FilesMatch "\.(tpl|json)$">
+  Require all denied
+</FilesMatch>

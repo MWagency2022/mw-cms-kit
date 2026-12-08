@@ -1,0 +1,14 @@
+name: Controles du kit
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  controles:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          php -l wordpress/mw-kit.php
+          php -l front/public/index.php
+          node --check front/mw-cms/build/mw-build.mjs

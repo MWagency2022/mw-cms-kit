@@ -1,0 +1,195 @@
+# MW CMS kit - workflow reutilisable (appele par .github/workflows/mw-cms.yml du site)
+#
+#   installer : ajoute/actualise les fichiers du kit dans le depot du site,
+#               verifie le build, commit, puis lance le deploiement MW.
+#   activer   : configure WordPress (cms/, voisin de front/) par SSH + WP-CLI :
+#               ACF gratuit, Yoast SEO gratuit, extension mw-kit, routeur racine,
+#               pages et remplissage initial.
+#
+# Perimetre (verifie avant toute action) : uniquement le dossier du site,
+# deduit de SFTP_REMOTE_PATH = <site>/front. Ecritures limitees a :
+#   <site>/.htaccess (routeur, si absent ou deja MW), <site>/cms/.htaccess (si absent),
+#   <site>/cms/wp-content/mu-plugins/mw-kit.php, uploads/.htaccess (si absent),
+#   extensions ACF et Yoast (wordpress.org), ~/tmp/mw-kit-<run> (supprime a la fin).
+# Aucune suppression recursive, front/ n'est jamais modifie, aucune autre commande.
+
+name: MW CMS (kit)
+
+on:
+  workflow_call:
+    inputs:
+      action:
+        type: string
+        required: true
+      kit_ref:
+        description: "Version du kit (tag)"
+        type: string
+        default: v1
+    secrets:
+      SFTP_HOST:
+        required: false
+      SFTP_USERNAME:
+        required: false
+      SFTP_PASSWORD:
+        required: false
+      SFTP_PORT:
+        required: false
+      SFTP_REMOTE_PATH:
+        required: false
+      SFTP_HOST_FINGERPRINT:
+        required: false
+
+jobs:
+  installer:
+    if: inputs.action == 'installer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MWagency2022/mw-cms-kit
+          ref: ${{ inputs.kit_ref }}
+          path: .mw-kit
+          persist-credentials: false
+      - name: Prerequis (skill Lovable "Activer MW CMS" passe)
+        run: |
+          set -euo pipefail
+          ok=1
+          for f in mw-config.json mw-cms/mw-cms.json src/content/site.ts; do
+            [ -f "$f" ] || { echo "::error::$f absent : lancer d'abord le skill Lovable « Activer MW CMS »."; ok=0; }
+          done
+          [ "$ok" = 1 ] || exit 1
+          grep -q "applyMwContent" src/content/site.ts || { echo "::error::src/content/site.ts n'appelle pas applyMwContent (skill Lovable)."; exit 1; }
+      - name: Fichiers du kit
+        run: |
+          set -euo pipefail
+          if [ -f public/.htaccess ] && ! grep -q "passerelle de contenus WordPress" public/.htaccess; then
+            cp public/.htaccess mw-cms/htaccess-avant-kit.txt
+            echo "::warning::public/.htaccess du site remplace par celui du kit ; ancien conserve dans mw-cms/htaccess-avant-kit.txt (reporter d'eventuelles redirections)."
+          fi
+          cp -R .mw-kit/front/. .
+          rm -rf .mw-kit
+          # adresse WordPress par defaut : https://<domaine>/cms (emplacement unique)
+          if [ "$(jq -r '.wordpress // ""' mw-cms/mw-cms.json)" = "" ]; then
+            d=$(jq -r '.domain' mw-config.json); d="${d%/}"
+            jq --arg w "$d/cms" '{wordpress: $w} + .' mw-cms/mw-cms.json > mw-cms/tmp.json && mv mw-cms/tmp.json mw-cms/mw-cms.json
+          fi
+          npm pkg set scripts.build="node mw-cms/build/mw-build.mjs"
+          grep -qx ".mw-build-tmp/" .gitignore 2>/dev/null || printf '\n# MW CMS kit\n.mw-build-tmp/\n' >> .gitignore
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verification du build (rien n'est publie si echec)
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
+          npm run build
+          for f in index.php .htaccess _mw/config.json _mw/acf.json _mw/content.json; do
+            [ -f "dist/client/$f" ] || { echo "::error::dist/client/$f absent"; exit 1; }
+          done
+          php -l dist/client/index.php
+      - name: Commit et deploiement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add -A -- src/lib/mw-content.ts src/lib/mw-preview.tsx mw-cms public/index.php public/.htaccess package.json .gitignore
+          [ -f package-lock.json ] && git add package-lock.json
+          if git diff --cached --quiet; then echo "Kit deja a jour."; else
+            git -c user.name="MW CMS kit" -c user.email="mw-cms-kit@users.noreply.github.com" commit -q -m "MW CMS kit ${{ inputs.kit_ref }} : installation / mise a jour"
+            git push -q
+          fi
+          if [ -f .github/workflows/deploy.yml ]; then
+            gh workflow run deploy.yml --ref "$(git rev-parse --abbrev-ref HEAD)"
+            echo "Deploiement lance (Actions > Deploiement). Ensuite : MW CMS > activer."
+          fi
+
+  activer:
+    if: inputs.action == 'activer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: MWagency2022/mw-cms-kit
+          ref: ${{ inputs.kit_ref }}
+          persist-credentials: false
+      - name: Perimetre et acces
+        env:
+          H: ${{ secrets.SFTP_HOST }}
+          U: ${{ secrets.SFTP_USERNAME }}
+          PASS: ${{ secrets.SFTP_PASSWORD }}
+          PORT: ${{ secrets.SFTP_PORT }}
+          REMOTE: ${{ secrets.SFTP_REMOTE_PATH }}
+          FP: ${{ secrets.SFTP_HOST_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+          for v in H U PASS REMOTE; do [ -n "${!v}" ] || { echo "::error::Secret de deploiement manquant ($v)."; exit 1; }; done
+          r="${REMOTE%/}"; r="${r#./}"
+          if ! printf '%s' "$r" | grep -Eq '^[A-Za-z0-9._/-]+/front$' || printf '%s' "$r" | grep -q '\.\.'; then
+            echo "::error::SFTP_REMOTE_PATH doit designer <dossier du site>/front (emplacement unique MW CMS)."; exit 1
+          fi
+          site="${r%/front}"
+          echo "SITE=$site" >> "$GITHUB_ENV"
+          echo "PORT=${PORT:-22}" >> "$GITHUB_ENV"
+          sudo apt-get install -y -qq sshpass >/dev/null
+          KH="$RUNNER_TEMP/known_hosts"
+          ssh-keyscan -T 15 -t ed25519 -p "${PORT:-22}" "$H" 2>/dev/null > "$KH"
+          vu=$(ssh-keygen -lf "$KH" | awk '{print $2}')
+          [ -n "$vu" ] || { echo "::error::Serveur SSH injoignable."; exit 1; }
+          if [ -n "$FP" ] && [ "$vu" != "$FP" ]; then echo "::error::Empreinte du serveur inattendue ($vu)."; exit 1; fi
+          [ -n "$FP" ] || echo "::notice::Empreinte du serveur : $vu (ajouter le secret SFTP_HOST_FINGERPRINT pour l'epingler)."
+          echo "KH=$KH" >> "$GITHUB_ENV"
+      - name: Outils (WP-CLI officiel, empreinte verifiee)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o wp-cli.phar https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+          curl -fsSL -o wp-cli.sha512 https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar.sha512
+          echo "$(cat wp-cli.sha512)  wp-cli.phar" | sha512sum -c -
+          php -l wordpress/mw-kit.php
+      - name: Configuration de WordPress
+        env:
+          H: ${{ secrets.SFTP_HOST }}
+          U: ${{ secrets.SFTP_USERNAME }}
+          SSHPASS: ${{ secrets.SFTP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          T="tmp/mw-kit-${{ github.run_id }}"
+          rsh() { sshpass -e ssh -p "$PORT" -o UserKnownHostsFile="$KH" -o StrictHostKeyChecking=yes -o HostKeyAlgorithms=ssh-ed25519 -o LogLevel=ERROR "$U@$H" "$@"; }
+          put() { rsh "cat > '$2.mwtmp' && mv '$2.mwtmp' '$2'" < "$1"; }
+
+          echo "== Controles"
+          rsh "test -f '$SITE/cms/wp-config.php'" || { echo "::error::WordPress absent de $SITE/cms (installer WordPress dans le dossier cms avec l'installateur Infomaniak)."; exit 1; }
+          rsh "test -f '$SITE/front/_mw/acf.json' && test -f '$SITE/front/_mw/content.json'" || { echo "::error::Site sans le kit dans $SITE/front : lancer MW CMS > installer, attendre le deploiement."; exit 1; }
+
+          echo "== Fichiers"
+          rsh "mkdir -p '$T' '$SITE/cms/wp-content/mu-plugins'"
+          trap 'rsh "rm -f \"$T/wp-cli.phar\"; rmdir \"$T\"" || true' EXIT
+          put wp-cli.phar "$T/wp-cli.phar"
+          put wordpress/mw-kit.php "$SITE/cms/wp-content/mu-plugins/mw-kit.php"
+          # routeur racine : pose s'il est absent ou deja MW (sinon conserve en copie)
+          if rsh "test -f '$SITE/.htaccess'" && ! rsh "grep -q 'MW CMS kit\|MW Agency - routeur racine' '$SITE/.htaccess'"; then
+            rsh "mkdir -p '$SITE/.mw-private' && cp '$SITE/.htaccess' '$SITE/.mw-private/htaccess-racine.$(date +%Y%m%d%H%M%S).bak'"
+          fi
+          put wordpress/htaccess-racine.conf "$SITE/.htaccess"
+          rsh "test -f '$SITE/cms/.htaccess' && grep -q 'RewriteBase /cms/' '$SITE/cms/.htaccess'" || put wordpress/htaccess-cms.conf "$SITE/cms/.htaccess"
+          rsh "mkdir -p '$SITE/cms/wp-content/uploads' && test -f '$SITE/cms/wp-content/uploads/.htaccess'" || put wordpress/htaccess-uploads.conf "$SITE/cms/wp-content/uploads/.htaccess"
+          # ancienne extension du pilote, remplacee par mw-kit.php
+          rsh "rm -f '$SITE/cms/wp-content/mu-plugins/mw-headless.php'"
+
+          echo "== WordPress"
+          wp() { rsh "php '$T/wp-cli.phar' --path='$SITE/cms' --skip-themes $*"; }
+          wp core version
+          for p in advanced-custom-fields wordpress-seo; do
+            wp plugin is-installed "$p" || wp plugin install "$p"
+            wp plugin activate "$p"
+          done
+          wp eval "'echo wp_json_encode(mw_kit_sync(true), JSON_PRETTY_PRINT);'"
+          wp rewrite structure "'/%postname%/'"
+          echo "Termine : ouvrir <domaine>/cms/wp-admin, modifier un texte, recharger le site."
