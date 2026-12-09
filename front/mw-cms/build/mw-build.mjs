@@ -29,7 +29,7 @@ const CFG = JSON.parse(fs.readFileSync(path.join(ROOT, "mw-cms/mw-cms.json"), "u
 const htmlFile = (p) => (p === "/" ? "index.html" : `${p.replace(/^\/|\/$/g, "")}/index.html`);
 const PAGES = Object.fromEntries(Object.entries(CFG.pages).map(([name, p]) => [name, htmlFile(p.path)]));
 // Blog (facultatif) : "blog": { "page": "<page liste>", "post": "<chemin de l'article exemple>" }
-const BLOG = CFG.blog && CFG.pages[CFG.blog.page] ? { page: CFG.blog.page, path: CFG.pages[CFG.blog.page].path } : null;
+const BLOG = CFG.blog && CFG.pages[CFG.blog.page] ? { page: CFG.blog.page, path: CFG.pages[CFG.blog.page].path, post: CFG.blog.post } : null;
 if (CFG.blog && !BLOG) fail("mw-cms.json : blog.page doit designer une page de \"pages\"");
 if (BLOG) PAGES.post = htmlFile(CFG.blog.post);
 

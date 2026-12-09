@@ -106,9 +106,10 @@ function mw_sitemap(array $cfg, ?array $blog): void
         http_response_code(404);
         exit;
     }
-    $snapshot = mw_json(__DIR__ . '/_mw/content.json');
-    $canonical = (string) ($snapshot[$blog['page'] ?? '']['seo']['canonical'] ?? '');
-    if ($blog && preg_match('#^(https://[^/]+)#', $canonical, $m)) {
+    // site et WordPress partagent le domaine (emplacement unique)
+    if ($blog && preg_match('#^(https://[^/]+)#', (string) ($cfg['wordpress'] ?? ''), $m)) {
+        $example = $m[1] . (string) ($blog['post'] ?? '');
+        $xml = (string) preg_replace('#<url>\s*<loc>' . preg_quote($example, '#') . '</loc>.*?</url>#s', '', $xml);
         $add = '';
         foreach ((mw_wordpress($cfg)['_posts'] ?? []) as $p) {
             $slug = (string) ($p['slug'] ?? '');
@@ -411,9 +412,9 @@ function mw_render(string $page, array $cfg, ?string $slug = null): ?string
         }
         $ref = $snapshot['post'];
         $content['post'] = mw_merge($ref, mw_from_acf($ref, mw_post_source($p, (string) $blog['path']), $origin), 'post');
-        // adresse canonique de l'article (et og:url)
-        if (preg_match('#^(https://[^/]+)#', (string) ($ref['seo']['canonical'] ?? ''), $m)) {
-            $content['post']['seo']['canonical'] = $m[1] . $blog['path'] . $slug . '/';
+        // adresse canonique de l'article (et og:url) : non modifiable, ecrite en clair dans le gabarit
+        if (preg_match('#^(https://[^/]+)#', (string) ($cfg['wordpress'] ?? ''), $m) && is_string($blog['post'] ?? null)) {
+            $tpl = str_replace($m[1] . $blog['post'], $m[1] . $blog['path'] . $slug . '/', $tpl);
         }
     }
 
