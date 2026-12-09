@@ -5,7 +5,8 @@
  * Pour chaque page : gabarit prerendu (_mw/<page>.tpl, jetons @@mw:chemin@@)
  * + champs ACF lus par l'API REST native de WordPress (pages publiees,
  * non protegees, lues sans authentification), valides champ par champ et
- * echappes. Cache court (cache_seconds) ; WordPress indisponible : dernier
+ * echappes. Cache court (cache_seconds, relu apres l'envoi de la page :
+ * aucun visiteur n'attend WordPress) ; WordPress indisponible : dernier
  * contenu valide. Champ absent ou invalide : valeur de reference du build
  * (_mw/content.json). Gabarit inutilisable : page statique du build.
  *
@@ -168,8 +169,43 @@ function mw_cached(array $cfg, string $name, callable $fetch): array
     if ($data !== null && time() - (int) ($cache['checked'] ?? 0) < $ttl) {
         return $data;
     }
+    if ($data !== null) {
+        // cache expire : reponse immediate avec le dernier contenu, WordPress relu apres l'envoi
+        mw_after_response(function () use ($cfg, $name, $fetch) {
+            mw_refresh($cfg, $name, $fetch);
+        });
+        return $data;
+    }
+    return mw_refresh($cfg, $name, $fetch) ?? [];
+}
+
+/** Taches executees apres l'envoi de la page au visiteur (PHP-FPM). */
+function mw_after_response(callable $task): void
+{
+    static $tasks = null;
+    if ($tasks === null) {
+        $tasks = [];
+        register_shutdown_function(function () use (&$tasks) {
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            foreach ($tasks as $t) {
+                $t();
+            }
+        });
+    }
+    $tasks[] = $task;
+}
+
+/** Relit WordPress et met le cache a jour ; null si rien de valide. */
+function mw_refresh(array $cfg, string $name, callable $fetch): ?array
+{
+    $dir   = dirname(__DIR__) . '/.mw-cache';
+    $file  = $dir . '/' . $name . '.json';
+    $cache = mw_json($file);
+    $data  = is_array($cache['data'] ?? null) ? $cache['data'] : null;
     if (!is_dir($dir) && !@mkdir($dir, 0755, true)) {
-        return $data ?? [];
+        return $data;
     }
     if (!is_file($dir . '/.htaccess')) {
         @file_put_contents($dir . '/.htaccess', "Require all denied\n");
@@ -177,7 +213,7 @@ function mw_cached(array $cfg, string $name, callable $fetch): array
     // Une seule lecture de WordPress a la fois ; les autres visites servent le cache
     $lock = @fopen($dir . '/' . $name . '.lock', 'c');
     if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
-        return $data ?? [];
+        return $data;
     }
     $fresh = $fetch();
     if ($fresh !== null) {
@@ -189,7 +225,7 @@ function mw_cached(array $cfg, string $name, callable $fetch): array
     }
     flock($lock, LOCK_UN);
     fclose($lock);
-    return $data ?? [];
+    return $data;
 }
 
 /** Lecture anonyme de l'API REST : null si WordPress ne repond pas correctement. */
