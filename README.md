@@ -5,11 +5,22 @@ dans le meme emplacement Infomaniak : `<site>/front` (site, moteur deploy@v2) + 
 WordPress = source des contenus ; Lovable = design et fonctionnalites. Un redeploiement n'ecrase jamais les contenus du client.
 
 ## Activation (< 30 min)
-1. **Lovable** : demander « Utilise le skill mw-activer-cms ». Relire la liste des champs.
+1. **Lovable** : demander « Utilise le skill mw-activer-cms » (+ « avec un blog » si besoin). Relire la liste des champs.
 2. **Infomaniak** : installer WordPress (installateur du Manager) dans le dossier `cms` du site ;
    `SFTP_REMOTE_PATH` du depot = `<site>/front/` (compte FTP+SSH).
 3. **GitHub** : Actions > MW CMS > Run workflow : `installer` (attendre la fin du deploiement), puis `activer`.
 4. Donner au client un compte WordPress **Editeur**.
+
+## Fonctions
+| Besoin | Solution |
+|---|---|
+| Textes et images des pages | champs ACF gratuits, crees seuls depuis la structure du site (cles stables derivees du chemin du champ : un redeploiement ne perd rien) |
+| SEO (titre, description) des pages et articles | Yoast SEO gratuit, un seul endroit ; valeurs initiales reprises du site Lovable |
+| Blog | articles WordPress natifs (Gutenberg), liste `/blog/`, article `/blog/<slug>/`, ajoutes au sitemap |
+| Langues | une page WordPress par langue et par page (aucune extension multilingue) |
+| Images | tailles WordPress en WebP, la plus petite taille suffisante est servie |
+| Droits | client = Editeur (contenus, articles, medias ; ni creation ni suppression des pages du site) ; administrateurs MW : tous les droits |
+| Contenus du client | jamais ecrases : seul un champ jamais initialise recoit la valeur du site Lovable |
 
 ## Contenu
 | Element | Fichier |
