@@ -16,6 +16,9 @@
 type Tree = Record<string, unknown>;
 
 const NON_EDITABLE = new Set(["canonical", "ctaTo", "linkTo", "to"]);
+// canonical : jamais modifiable dans WordPress (la passerelle impose la valeur du site),
+// mais transmis au navigateur (adresse reelle d'un article du blog).
+const NOT_MERGED = new Set(["ctaTo", "linkTo", "to"]);
 
 export function isTree(v: unknown): v is Tree {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -49,7 +52,7 @@ export function merge(target: Tree | unknown[], source: unknown): void {
   }
   if (!isTree(source)) return;
   for (const k of Object.keys(target)) {
-    if (NON_EDITABLE.has(k)) continue;
+    if (NOT_MERGED.has(k)) continue;
     const v = target[k];
     const s = source[k];
     // articles du blog : liste de longueur variable (WordPress)

@@ -415,6 +415,7 @@ function mw_render(string $page, array $cfg, ?string $slug = null): ?string
         // adresse canonique de l'article (et og:url) : non modifiable, ecrite en clair dans le gabarit
         if (preg_match('#^(https://[^/]+)#', (string) ($cfg['wordpress'] ?? ''), $m) && is_string($blog['post'] ?? null)) {
             $tpl = str_replace($m[1] . $blog['post'], $m[1] . $blog['path'] . $slug . '/', $tpl);
+            $content['post']['seo']['canonical'] = $m[1] . $blog['path'] . $slug . '/';
         }
     }
 
