@@ -10,6 +10,9 @@ WordPress = source des contenus ; Lovable = design et fonctionnalites. Un redepl
    `SFTP_REMOTE_PATH` du depot = `<site>/front/` (compte FTP+SSH).
 3. **GitHub** : Actions > MW CMS > Run workflow : `installer` (attendre la fin du deploiement), puis `activer`.
 4. Donner au client un compte WordPress **Editeur**.
+5. Controle : Actions > MW CMS > `performance` (Lighthouse mobile, moteur de PageSpeed Insights ; resultats dans le resume du run).
+
+Mise a jour du kit sur un site deja actif : `installer` puis `activer` (contenus WordPress jamais ecrases, sauvegarde automatique dans `.mw-private/`).
 
 ## Fonctions
 | Besoin | Solution |
