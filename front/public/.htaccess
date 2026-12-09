@@ -26,6 +26,9 @@ DirectorySlash Off
   # Gabarits et contenu de reference : jamais publics
   RewriteRule ^_mw(/|$) - [F,L]
 
+  # sitemap.xml : celui du build + articles du blog (passerelle)
+  RewriteRule ^sitemap\.xml$ index.php [L]
+
   # Fichiers reels (hors pages HTML) : servis directement
   RewriteCond %{REQUEST_FILENAME} -f
   RewriteCond %{REQUEST_FILENAME} !\.html?$

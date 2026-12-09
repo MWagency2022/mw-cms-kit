@@ -10,6 +10,7 @@
  *
  * Ne change ni la structure ni le design : seules les valeurs sont remplacees.
  * Les champs structurels (routes, canonical) ne sont jamais modifiables.
+ * Blog : `posts` (liste des articles) et `post` (article, `html` = contenu Gutenberg).
  */
 
 type Tree = Record<string, unknown>;
@@ -51,6 +52,11 @@ export function merge(target: Tree | unknown[], source: unknown): void {
     if (NON_EDITABLE.has(k)) continue;
     const v = target[k];
     const s = source[k];
+    // articles du blog : liste de longueur variable (WordPress)
+    if (k === "posts" && Array.isArray(v) && Array.isArray(s)) {
+      target[k] = s;
+      continue;
+    }
     if (Array.isArray(v) || isTree(v)) merge(v, s);
     else if (typeof s === typeof v && s !== "") target[k] = s;
   }

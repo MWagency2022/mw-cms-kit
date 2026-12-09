@@ -122,6 +122,7 @@ function mw_kit_sync(bool $force = false): array {
 				mw_kit_fill((int) $id, $group['fields'] ?? [], $content[$name] ?? null, '', $report);
 			}
 		}
+		mw_kit_seed_seo((int) $id, $content[$name]['seo'] ?? [], $report);
 	}
 	update_option('mw_kit_sync', $hash, false);
 	return $report;
@@ -163,6 +164,25 @@ function mw_kit_fill(int $id, array $fields, $values, string $prefix, array &$re
 		update_post_meta($id, $key, wp_slash((string) $value));
 		update_post_meta($id, '_' . $key, $field['key']);
 		$report['champs_remplis']++;
+	}
+}
+
+/** SEO de la page = Yoast (un seul endroit). Jamais initialise : valeur de
+ * l'ancien champ ACF s'il existe, sinon celle du site Lovable. */
+function mw_kit_seed_seo(int $id, $seo, array &$report): void {
+	$map = ['title' => ['_yoast_wpseo_title', 'seo_title'], 'description' => ['_yoast_wpseo_metadesc', 'seo_description']];
+	foreach ($map as $k => [$meta, $old]) {
+		if (metadata_exists('post', $id, $meta)) {
+			continue;
+		}
+		$v = (string) get_post_meta($id, $old, true);
+		if ($v === '' && is_array($seo)) {
+			$v = (string) ($seo[$k] ?? '');
+		}
+		if ($v !== '') {
+			update_post_meta($id, $meta, wp_slash($v));
+			$report['champs_remplis']++;
+		}
 	}
 }
 
@@ -210,6 +230,67 @@ add_action('admin_init', function () {
 		mw_kit_sync();
 	}
 });
+
+/* ---------------------------------------------------------------------
+ * 2b. API REST pour la passerelle : SEO Yoast (pages, articles) et donnees
+ *     d'article (titre, date, extrait, image a la une en taille "large")
+ * ------------------------------------------------------------------- */
+function mw_kit_seo(int $id): array {
+	$post = get_post($id);
+	$out = [];
+	foreach (['title' => '_yoast_wpseo_title', 'description' => '_yoast_wpseo_metadesc'] as $k => $meta) {
+		$v = (string) get_post_meta($id, $meta, true);
+		if ($v !== '' && function_exists('wpseo_replace_vars')) {
+			$v = (string) wpseo_replace_vars($v, $post);
+		}
+		$out[$k] = trim(html_entity_decode(wp_strip_all_tags($v), ENT_QUOTES, 'UTF-8'));
+	}
+	return $out;
+}
+
+function mw_kit_post(int $id): array {
+	$image = [];
+	$thumb = (int) get_post_thumbnail_id($id);
+	$src = $thumb ? wp_get_attachment_image_src($thumb, 'large') : false;
+	if ($src) {
+		$image = ['url' => $src[0], 'alt' => (string) get_post_meta($thumb, '_wp_attachment_image_alt', true), 'width' => (int) $src[1], 'height' => (int) $src[2]];
+	}
+	return [
+		'title' => html_entity_decode(get_the_title($id), ENT_QUOTES, 'UTF-8'),
+		'date' => (string) get_the_date('', $id),
+		'excerpt' => trim(html_entity_decode(wp_strip_all_tags(get_the_excerpt($id)), ENT_QUOTES, 'UTF-8')),
+		'image' => $image,
+	];
+}
+
+add_action('rest_api_init', function () {
+	foreach (['page', 'post'] as $type) {
+		register_rest_field($type, 'mw_seo', ['get_callback' => function ($p) {
+			return mw_kit_seo((int) $p['id']);
+		}]);
+	}
+	register_rest_field('post', 'mw', ['get_callback' => function ($p) {
+		return mw_kit_post((int) $p['id']);
+	}]);
+});
+
+/* Liens "Voir" de l'administration : adresses du site public. */
+function mw_kit_blog_path(): string {
+	$blog = mw_kit_json('config.json')['blog'] ?? null;
+	return is_array($blog) && is_string($blog['path'] ?? null) ? $blog['path'] : '';
+}
+add_filter('post_link', function (string $url, $post): string {
+	$path = mw_kit_blog_path();
+	return ($path !== '' && $post->post_status === 'publish') ? mw_kit_public_url($path . $post->post_name . '/') : $url;
+}, 10, 2);
+add_filter('page_link', function (string $url, int $id): string {
+	foreach (mw_kit_pages() as $page) {
+		if (mw_kit_page_id((string) ($page['slug'] ?? '')) === $id) {
+			return mw_kit_public_url((string) $page['path']);
+		}
+	}
+	return $url;
+}, 10, 2);
 
 /* ---------------------------------------------------------------------
  * 3. Droits du client (roles natifs)

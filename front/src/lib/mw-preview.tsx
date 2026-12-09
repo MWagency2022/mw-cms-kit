@@ -34,9 +34,52 @@ function fromAcf(ref: unknown, acf: unknown): unknown {
   }
   if (isTree(ref)) {
     if (!isTree(acf)) return undefined;
-    return Object.fromEntries(Object.keys(ref).map((k) => [k, fromAcf(ref[k], acf[k])]));
+    return Object.fromEntries(Object.keys(ref).map((k) => [k, k === "posts" ? undefined : fromAcf(ref[k], acf[k])]));
   }
   return acf;
+}
+
+const getJson = async (url: string): Promise<unknown> => {
+  const res = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(4000) });
+  return res.ok ? res.json() : null;
+};
+const isPublic = (p: unknown): p is Tree =>
+  isTree(p) && p["status"] === "publish" && isTree(p["content"]) && p["content"]["protected"] === false;
+
+/** Article WordPress -> element du site (meme forme que la passerelle). */
+function postSource(p: Tree, blogPath: string): Tree {
+  const mw = isTree(p["mw"]) ? p["mw"] : {};
+  const seo = isTree(p["mw_seo"]) ? p["mw_seo"] : {};
+  const img = isTree(mw["image"]) && mw["image"]["url"] ? mw["image"] : undefined;
+  return {
+    title: mw["title"], date: mw["date"], excerpt: mw["excerpt"],
+    href: `${blogPath}${String(p["slug"])}/`, image: img,
+    html: isTree(p["content"]) ? p["content"]["rendered"] : undefined,
+    seo: { title: seo["title"] || mw["title"], description: seo["description"] || mw["excerpt"] },
+  };
+}
+
+/** Blog : liste des articles publies et article de l'adresse courante. */
+async function loadBlog(current: Record<string, Tree>): Promise<boolean> {
+  const blog = (cms as { blog?: { page: string } }).blog;
+  const page = blog && current[blog.page];
+  const blogPath = blog && (cms.pages as Record<string, { path: string }>)[blog.page]?.path;
+  if (!blog || !page || !blogPath || !Array.isArray(page["posts"]) || !isTree(page["posts"][0])) return false;
+  const ref = page["posts"][0] as Tree;
+  const list = await getJson(`${cms.wordpress}/wp-json/wp/v2/posts?per_page=24&_fields=slug,status,content.protected,mw`);
+  if (!Array.isArray(list)) return false;
+  page["posts"] = list.filter(isPublic).map((p) => {
+    const item = structuredClone(ref);
+    merge(item, fromAcf(ref, postSource(p, blogPath)));
+    return item;
+  });
+  const slug = new RegExp(`^${blogPath}([a-z0-9-]+)/?$`).exec(location.pathname)?.[1];
+  const post = (site as Record<string, unknown>)["post"];
+  if (slug && isTree(post)) {
+    const found = await getJson(`${cms.wordpress}/wp-json/wp/v2/posts?slug=${slug}&_fields=slug,status,content,mw,mw_seo`);
+    if (Array.isArray(found) && isPublic(found[0])) merge(post, fromAcf(post, postSource(found[0], blogPath)));
+  }
+  return true;
 }
 
 /** Lit WordPress et met a jour les contenus du site. true si quelque chose a ete applique. */
@@ -45,10 +88,8 @@ async function loadMwPreview(): Promise<boolean> {
     const bySlug = Object.fromEntries(Object.entries(cms.pages).map(([n, p]) => [p.slug, n]));
     const url =
       `${cms.wordpress}/wp-json/wp/v2/pages?slug=${Object.keys(bySlug).join(",")}` +
-      "&per_page=100&_fields=slug,status,content.protected,acf&acf_format=standard";
-    const res = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(4000) });
-    if (!res.ok) return false;
-    const list: unknown = await res.json();
+      "&per_page=100&_fields=slug,status,content.protected,acf,mw_seo&acf_format=standard";
+    const list = await getJson(url);
     if (!Array.isArray(list)) return false;
     const current = pages();
     let applied = false;
@@ -56,10 +97,11 @@ async function loadMwPreview(): Promise<boolean> {
       if (!isTree(p) || p["status"] !== "publish" || !isTree(p["content"]) || p["content"]["protected"] !== false) continue;
       const name = bySlug[String(p["slug"])];
       if (!name || !current[name]) continue;
-      merge(current[name], fromAcf(current[name], p["acf"]));
+      const acf = { ...(isTree(p["acf"]) ? p["acf"] : {}), seo: p["mw_seo"] }; // SEO = Yoast
+      merge(current[name], fromAcf(current[name], acf));
       applied = true;
     }
-    return applied;
+    return (await loadBlog(current)) || applied;
   } catch {
     return false; // WordPress injoignable : contenus du code
   }

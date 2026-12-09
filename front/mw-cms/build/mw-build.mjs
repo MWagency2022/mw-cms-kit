@@ -26,9 +26,12 @@ const WORK = path.join(ROOT, ".mw-build-tmp");
 
 const CFG = JSON.parse(fs.readFileSync(path.join(ROOT, "mw-cms/mw-cms.json"), "utf8"));
 // page logique -> fichier HTML prerendu
-const PAGES = Object.fromEntries(
-  Object.entries(CFG.pages).map(([name, p]) => [name, p.path === "/" ? "index.html" : `${p.path.replace(/^\/|\/$/g, "")}/index.html`]),
-);
+const htmlFile = (p) => (p === "/" ? "index.html" : `${p.replace(/^\/|\/$/g, "")}/index.html`);
+const PAGES = Object.fromEntries(Object.entries(CFG.pages).map(([name, p]) => [name, htmlFile(p.path)]));
+// Blog (facultatif) : "blog": { "page": "<page liste>", "post": "<chemin de l'article exemple>" }
+const BLOG = CFG.blog && CFG.pages[CFG.blog.page] ? { page: CFG.blog.page, path: CFG.pages[CFG.blog.page].path } : null;
+if (CFG.blog && !BLOG) fail("mw-cms.json : blog.page doit designer une page de \"pages\"");
+if (BLOG) PAGES.post = htmlFile(CFG.blog.post);
 
 function fail(msg) {
   console.error(`\nERREUR build MW : ${msg}`);
@@ -150,6 +153,7 @@ fs.writeFileSync(
     wordpress: CFG.wordpress,
     cache_seconds: CFG.cache_seconds ?? 2,
     pages: Object.fromEntries(Object.entries(CFG.pages).map(([n, p]) => [n, { path: p.path, slug: p.slug, label: p.label ?? n }])),
+    ...(BLOG ? { blog: BLOG } : {}),
   }, null, 1) + "\n",
 );
 writeAcf(content, mwDir);
@@ -207,7 +211,9 @@ function writeAcf(content, mwDir) {
     return long ? { ...base, type: "textarea", rows: 3, new_lines: "" } : { ...base, type: "text" };
   };
   const groups = Object.entries(CFG.pages).map(([name, page], i) => {
-    const fields = Object.entries(content[name] ?? {}).flatMap(([k, v]) => [
+    // seo : gere par Yoast ; posts : articles du blog (WordPress natif)
+    const editable = Object.entries(content[name] ?? {}).filter(([k]) => k !== "seo" && k !== "posts");
+    const fields = editable.flatMap(([k, v]) => [
       { key: `field_mwtab_${createHash("md5").update(`${name}.${k}`).digest("hex").slice(0, 12)}`, label: label(k, k), name: "", type: "tab", placement: "top" },
       { ...field(k, v, `${name}.${k}`), label: "" },
     ]);

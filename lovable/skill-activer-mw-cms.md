@@ -22,7 +22,7 @@ Si ce standard est deja respecte, verifie seulement. Sinon, deplace les contenus
 - champs structurels non modifiables, garder ces noms : `canonical`, `to`, `linkTo`, `ctaTo` (routes internes) ;
 - composants et `head()` des routes lisent UNIQUEMENT ces objets (plus aucun texte de page en dur dans le JSX) ;
 - `export const SITE_URL = "<domain de mw-config.json>"` ; canonical et og:image absolus ;
-- langues : une page par langue (`home`, `homeEn`...), chacune son objet ; pas d'extension multilingue.
+- langues : une page par langue (`home`, `homeEn`...), chacune son objet et sa route (`/en/...`), `lang` et `hreflang` corrects ; pas d'extension multilingue.
 - a la fin du fichier, exactement :
 ```ts
 // MW Agency : contenus modifiables depuis WordPress (ne pas retirer).
@@ -63,6 +63,16 @@ Dans les options TanStack Start : `prerender: { enabled: true, crawlLinks: false
 ```
 Une entree par objet de page (cle = nom de l'objet, slug WordPress en minuscules sans accent, unique).
 `labels` : libelles francais clairs pour le client, par cle (`hero`) ou chemin (`home.whyUs.items`).
+
+## 6b. Blog (si le site a un blog ou si on le demande)
+- Page liste : objet `blog` (textes de la page + `seo`) avec `posts: [{ title, excerpt, date, href, image }]` = UN seul article exemple ;
+  entree `"blog": { "path": "/blog/", "slug": "blog", "label": "Blog" }` dans `pages` de `mw-cms.json` et `/blog/` dans `mw-config.json`.
+- Chaque article de la liste dans un element `data-mw-repeat` (`<li>` ou `<article>`, sans element de meme balise a l'interieur) ;
+  lien vers l'article = `<a href={p.href}>` (pas `Link`).
+- Article : objet `post` = `{ seo: { title, description, canonical }, title, date, excerpt, image, html }` + libelles fixes (ex. retour au blog) ;
+  route `/blog/$slug` qui affiche `post` (corps : `<div dangerouslySetInnerHTML={{ __html: post.html }} />` avec styles pour h2, h3, p, ul, ol, a, img, figure, blockquote) ;
+  `head()` depuis `post.seo`, og:image absolue ; prerendu de `/blog/exemple/` (pas dans `mw-config.json`).
+- `mw-cms.json` : `"blog": { "page": "blog", "post": "/blog/exemple/" }` ; `post` inclus dans `applyMwContent({ ..., blog, post })`.
 
 ## 7. Workflow : `.github/workflows/mw-cms.yml`
 ```sh
