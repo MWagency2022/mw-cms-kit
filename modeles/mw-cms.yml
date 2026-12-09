@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "installer (fichiers du kit + deploiement) puis activer (WordPress)"
+        description: "installer (fichiers du kit + deploiement), activer (WordPress), performance (Lighthouse)"
         type: choice
-        options: [installer, activer]
+        options: [installer, activer, performance]
         default: installer
 
 permissions:

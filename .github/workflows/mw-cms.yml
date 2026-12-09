@@ -202,3 +202,35 @@ jobs:
           wp eval "'echo wp_json_encode(mw_kit_sync(true), JSON_PRETTY_PRINT);'"
           wp rewrite structure "'/%postname%/'"
           echo "Termine : ouvrir <domaine>/cms/wp-admin, modifier un texte, recharger le site."
+
+  performance:
+    if: inputs.action == 'performance'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Lighthouse mobile (moteur de PageSpeed Insights) - pages du site + dernier article
+        run: |
+          set -euo pipefail
+          d=$(jq -r '.domain' mw-config.json); d="${d%/}"
+          urls=$(jq -r --arg d "$d" '.pages[] | $d + .' mw-config.json)
+          blog=$(jq -r '.blog.page // empty' mw-cms/mw-cms.json 2>/dev/null || true)
+          if [ -n "$blog" ]; then
+            a=$(curl -fsS "$d/sitemap.xml" | grep -o '<loc>[^<]*' | sed 's/<loc>//' | grep "$(jq -r --arg b "$blog" '.pages[$b].path' mw-cms/mw-cms.json)." | head -1 || true)
+            [ -n "$a" ] && urls="$urls $a"
+          fi
+          echo "| Page | Perf. | Access. | Bonnes pratiques | SEO | LCP | CLS | TBT |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          for u in $urls; do
+            npx -y lighthouse@12 "$u" --quiet --chrome-flags="--headless=new --no-sandbox" \
+              --only-categories=performance,accessibility,best-practices,seo --output=json --output-path=lh.json >/dev/null 2>&1 || { echo "| $u | echec |" >> "$GITHUB_STEP_SUMMARY"; continue; }
+            jq -r --arg u "$u" '"| \($u) | \(.categories.performance.score*100|round) | \(.categories.accessibility.score*100|round) | \(.categories["best-practices"].score*100|round) | \(.categories.seo.score*100|round) | \(.audits["largest-contentful-paint"].displayValue) | \(.audits["cumulative-layout-shift"].displayValue) | \(.audits["total-blocking-time"].displayValue) |"' lh.json | tee -a "$GITHUB_STEP_SUMMARY"
+            jq -r '[.audits[] | select(.score != null and .score < 0.9 and (.scoreDisplayMode=="binary" or .scoreDisplayMode=="metricSavings")) | .title] | "   a ameliorer : " + join(" ; ")' lh.json
+          done
