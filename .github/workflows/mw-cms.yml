@@ -9,7 +9,7 @@
 # Perimetre (verifie avant toute action) : uniquement le dossier du site,
 # deduit de SFTP_REMOTE_PATH = <site>/front. Ecritures limitees a :
 #   <site>/.htaccess (routeur, si absent ou deja MW), <site>/cms/.htaccess (si absent),
-#   <site>/cms/wp-content/mu-plugins/mw-kit.php, uploads/.htaccess (si absent),
+#   <site>/cms/wp-content/mu-plugins/mw-kit.php, uploads/.htaccess,
 #   extensions ACF et Yoast (wordpress.org), ~/tmp/mw-kit-<run> (supprime a la fin),
 #   <site>/.mw-private/avant-mw-cms-<date>/ (sauvegarde base + fichiers, avant tout changement).
 # Aucune suppression recursive, front/ n'est jamais modifie, aucune autre commande.
@@ -189,7 +189,7 @@ jobs:
           fi
           put wordpress/htaccess-racine.conf "$SITE/.htaccess"
           rsh "test -f '$SITE/cms/.htaccess' && grep -q 'RewriteBase /cms/' '$SITE/cms/.htaccess'" || put wordpress/htaccess-cms.conf "$SITE/cms/.htaccess"
-          rsh "mkdir -p '$SITE/cms/wp-content/uploads' && test -f '$SITE/cms/wp-content/uploads/.htaccess'" || put wordpress/htaccess-uploads.conf "$SITE/cms/wp-content/uploads/.htaccess"
+          rsh "mkdir -p '$SITE/cms/wp-content/uploads'" && put wordpress/htaccess-uploads.conf "$SITE/cms/wp-content/uploads/.htaccess"
           # ancienne extension du pilote, remplacee par mw-kit.php
           rsh "rm -f '$SITE/cms/wp-content/mu-plugins/mw-headless.php'"
 
