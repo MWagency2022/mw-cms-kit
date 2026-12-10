@@ -63,7 +63,7 @@ $slug = $blog ? mw_post_slug($blog, $path) : null;
 if ($slug !== null && !isset($pages[$path])) {
     $html = mw_render('post', $cfg, $slug);
     if ($html !== null) {
-        echo $html;
+        echo mw_srcset($html);
         exit;
     }
 }
@@ -77,9 +77,65 @@ $html = mw_render($pages[$path], $cfg);
 if ($html === null) {
     mw_static($path === '/' ? 'index.html' : trim($path, '/') . '.html');
 } else {
-    echo $html;
+    echo mw_srcset($html);
 }
 exit;
+
+/**
+ * Images WordPress : srcset des tailles deja generees (meme image, meme cadrage),
+ * pour que mobile et tablette chargent une image adaptee. Design inchange.
+ */
+function mw_srcset(string $html): string
+{
+    $root = dirname(__DIR__) . '/cms';
+    return (string) preg_replace_callback('#<img\b(?![^>]*\bsrcset=)([^>]*?)\bsrc="(/cms/wp-content/uploads/[A-Za-z0-9._/%-]+)"([^>]*)>#', function ($m) use ($root) {
+        $src = $m[2];
+        if (strpos($src, '..') !== false || !preg_match('#^(.*/)([^/]+?)(?:-(\d+)x(\d+))?\.(webp|jpe?g|png)$#i', $src, $p)) {
+            return $m[0];
+        }
+        [$dir, $base] = [$p[1], $p[2]];
+        $chosen = 0;
+        $found = [];
+        foreach ((array) glob($root . substr($dir, 4) . $base . '*') as $file) {
+            $name = basename((string) $file);
+            if (!preg_match('#^' . preg_quote($base, '#') . '(?:-(\d+)x(\d+))?\.(webp|jpe?g|png)$#i', $name, $f)) {
+                continue;
+            }
+            if (($f[1] ?? '') !== '') {
+                [$w, $h] = [(int) $f[1], (int) $f[2]];
+            } else {
+                $size = @getimagesize((string) $file);
+                if (!$size) {
+                    continue;
+                }
+                [$w, $h] = [(int) $size[0], (int) $size[1]];
+            }
+            if ($dir . $name === $src) {
+                $chosen = $w;
+                $ratio = $h > 0 ? $w / $h : 0;
+            }
+            // webp prefere a largeur egale
+            if (!isset($found[$w]) || strtolower((string) $f[3]) === 'webp') {
+                $found[$w] = [$dir . $name, $h];
+            }
+        }
+        if ($chosen === 0 || empty($ratio)) {
+            return $m[0];
+        }
+        $set = [];
+        ksort($found);
+        foreach ($found as $w => [$url, $h]) {
+            if ($w <= $chosen && $w >= 300 && $h > 0 && abs($w / $h - $ratio) < 0.02) {
+                $set[] = $url . ' ' . $w . 'w';
+            }
+        }
+        if (count($set) < 2) {
+            return $m[0];
+        }
+        $attrs = ' srcset="' . htmlspecialchars(implode(', ', $set), ENT_QUOTES) . '" sizes="(max-width: ' . $chosen . 'px) 100vw, ' . $chosen . 'px"';
+        return '<img' . $m[1] . 'src="' . $src . '"' . $attrs . $m[3] . '>';
+    }, $html);
+}
 
 // --------------------------------------------------------------------- outils
 
