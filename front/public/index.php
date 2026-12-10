@@ -87,54 +87,77 @@ exit;
  */
 function mw_srcset(string $html): string
 {
-    $root = dirname(__DIR__) . '/cms';
-    return (string) preg_replace_callback('#<img\b(?![^>]*\bsrcset=)([^>]*?)\bsrc="(/cms/wp-content/uploads/[A-Za-z0-9._/%-]+)"([^>]*)>#', function ($m) use ($root) {
-        $src = $m[2];
-        if (strpos($src, '..') !== false || !preg_match('#^(.*/)([^/]+?)(?:-(\d+)x(\d+))?\.(webp|jpe?g|png)$#i', $src, $p)) {
-            return $m[0];
+    $re = '/cms/wp-content/uploads/[A-Za-z0-9._/%-]+';
+    // image : srcset + sizes
+    $html = (string) preg_replace_callback('#<img\\b(?![^>]*\\bsrcset=)([^>]*?)\\bsrc="(' . $re . ')"([^>]*)>#', function ($m) {
+        $a = mw_srcset_attrs($m[2], 'srcset', 'sizes');
+        return $a === '' ? $m[0] : '<img' . $m[1] . 'src="' . $m[2] . '"' . $a . $m[3] . '>';
+    }, $html);
+    // prechargement genere par React pour l'image prioritaire : memes tailles
+    return (string) preg_replace_callback('#<link\\b(?![^>]*\\bimagesrcset=)([^>]*\\bas="image"[^>]*?)\\bhref="(' . $re . ')"([^>]*)>#', function ($m) {
+        $a = mw_srcset_attrs($m[2], 'imageSrcSet', 'imageSizes');
+        return $a === '' ? $m[0] : '<link' . $m[1] . 'href="' . $m[2] . '"' . $a . $m[3] . '>';
+    }, $html);
+}
+
+/** Attributs srcset/sizes des tailles WordPress existantes d'une image ('' si aucune). */
+function mw_srcset_attrs(string $src, string $setAttr, string $sizesAttr): string
+{
+    static $memo = [];
+    if (isset($memo[$src])) {
+        [$set, $chosen] = $memo[$src];
+    } else {
+        [$set, $chosen] = $memo[$src] = mw_srcset_list($src);
+    }
+    if (count($set) < 2) {
+        return '';
+    }
+    return ' ' . $setAttr . '="' . htmlspecialchars(implode(', ', $set), ENT_QUOTES) . '" ' . $sizesAttr
+        . '="(max-width: ' . $chosen . 'px) 100vw, ' . $chosen . 'px"';
+}
+
+function mw_srcset_list(string $src): array
+{
+    if (strpos($src, '..') !== false || !preg_match('#^(.*/)([^/]+?)(?:-(\\d+)x(\\d+))?\\.(webp|jpe?g|png)$#i', $src, $p)) {
+        return [[], 0];
+    }
+    [$dir, $base] = [$p[1], $p[2]];
+    $chosen = 0;
+    $ratio = 0;
+    $found = [];
+    foreach ((array) glob(dirname(__DIR__) . '/cms' . substr($dir, 4) . $base . '*') as $file) {
+        $name = basename((string) $file);
+        if (!preg_match('#^' . preg_quote($base, '#') . '(?:-(\\d+)x(\\d+))?\\.(webp|jpe?g|png)$#i', $name, $f)) {
+            continue;
         }
-        [$dir, $base] = [$p[1], $p[2]];
-        $chosen = 0;
-        $found = [];
-        foreach ((array) glob($root . substr($dir, 4) . $base . '*') as $file) {
-            $name = basename((string) $file);
-            if (!preg_match('#^' . preg_quote($base, '#') . '(?:-(\d+)x(\d+))?\.(webp|jpe?g|png)$#i', $name, $f)) {
+        if (($f[1] ?? '') !== '') {
+            [$w, $h] = [(int) $f[1], (int) $f[2]];
+        } else {
+            $size = @getimagesize((string) $file);
+            if (!$size) {
                 continue;
             }
-            if (($f[1] ?? '') !== '') {
-                [$w, $h] = [(int) $f[1], (int) $f[2]];
-            } else {
-                $size = @getimagesize((string) $file);
-                if (!$size) {
-                    continue;
-                }
-                [$w, $h] = [(int) $size[0], (int) $size[1]];
-            }
-            if ($dir . $name === $src) {
-                $chosen = $w;
-                $ratio = $h > 0 ? $w / $h : 0;
-            }
-            // webp prefere a largeur egale
-            if (!isset($found[$w]) || strtolower((string) $f[3]) === 'webp') {
-                $found[$w] = [$dir . $name, $h];
-            }
+            [$w, $h] = [(int) $size[0], (int) $size[1]];
         }
-        if ($chosen === 0 || empty($ratio)) {
-            return $m[0];
+        if ($dir . $name === $src) {
+            $chosen = $w;
+            $ratio = $h > 0 ? $w / $h : 0;
         }
-        $set = [];
+        // webp prefere a largeur egale
+        if (!isset($found[$w]) || strtolower((string) $f[3]) === 'webp') {
+            $found[$w] = [$dir . $name, $h];
+        }
+    }
+    $set = [];
+    if ($chosen > 0 && $ratio > 0) {
         ksort($found);
         foreach ($found as $w => [$url, $h]) {
             if ($w <= $chosen && $w >= 300 && $h > 0 && abs($w / $h - $ratio) < 0.02) {
                 $set[] = $url . ' ' . $w . 'w';
             }
         }
-        if (count($set) < 2) {
-            return $m[0];
-        }
-        $attrs = ' srcset="' . htmlspecialchars(implode(', ', $set), ENT_QUOTES) . '" sizes="(max-width: ' . $chosen . 'px) 100vw, ' . $chosen . 'px"';
-        return '<img' . $m[1] . 'src="' . $src . '"' . $attrs . $m[3] . '>';
-    }, $html);
+    }
+    return [$set, $chosen];
 }
 
 // --------------------------------------------------------------------- outils
