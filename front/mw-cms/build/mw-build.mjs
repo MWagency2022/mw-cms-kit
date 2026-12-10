@@ -195,7 +195,9 @@ function writeAcf(content, mwDir) {
   };
   const isImage = (v) => v && typeof v === "object" && !Array.isArray(v) && "url" in v;
   const field = (name, value, p, lbl, forceLong = false) => {
-    const base = { key: key(p), label: lbl ?? label(p, name), name, required: 1 };
+    // textes : peuvent etre vides (respecte sur le site) ; images et liens : obligatoires
+    const required = isImage(value) || name === "href" || name === "buttonHref" ? 1 : 0;
+    const base = { key: key(p), label: lbl ?? label(p, name), name, required };
     if (isImage(value))
       return { ...base, type: "image", return_format: "array", preview_size: "medium", library: "all", mime_types: "jpg,jpeg,png,webp" };
     if (Array.isArray(value)) {
