@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 const MW_NON_EDITABLE = ['canonical', 'ctaTo', 'linkTo', 'to'];
 const MW_MAX_LEN = 5000;
+const MW_KEEP_IF_EMPTY = ['url', 'href', 'buttonHref'];
 const MW_MAX_HTML = 500000;
 const MW_POSTS = 24;
 
@@ -506,7 +507,11 @@ function mw_merge($ref, $wp, string $key)
     if ($key === 'html') {
         return ($v !== '' && strlen($v) <= MW_MAX_HTML) ? $v : $ref;
     }
-    if ($v === '' || mb_strlen($v, 'UTF-8') > MW_MAX_LEN) {
+    if ($v === '') {
+        // champ volontairement vide dans WordPress : respecte (sauf adresses)
+        return in_array($key, MW_KEEP_IF_EMPTY, true) ? $ref : '';
+    }
+    if (mb_strlen($v, 'UTF-8') > MW_MAX_LEN) {
         return $ref;
     }
     if ($key === 'url') {

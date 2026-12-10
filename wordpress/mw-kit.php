@@ -343,6 +343,19 @@ add_action('admin_init', function () {
 });
 
 /* ---------------------------------------------------------------------
+ * 3b. Cache du site vide a chaque modification (publication, depublication,
+ *     suppression) : le site affiche immediatement l'etat de WordPress.
+ * ------------------------------------------------------------------- */
+function mw_kit_purge(): void {
+	foreach ((array) glob(dirname(mw_kit_front()) . '/.mw-cache/*.json') as $f) {
+		@unlink($f);
+	}
+}
+foreach (['save_post', 'deleted_post', 'trashed_post', 'transition_post_status', 'edit_attachment', 'acf/save_post'] as $hook) {
+	add_action($hook, 'mw_kit_purge');
+}
+
+/* ---------------------------------------------------------------------
  * 4. Images : tailles generees en WebP si le serveur le permet
  * ------------------------------------------------------------------- */
 add_filter('image_editor_output_format', function (array $formats): array {
